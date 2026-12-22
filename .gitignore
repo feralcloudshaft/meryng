@@ -1,0 +1,29 @@
+# 📡 Signals → https://194-242-56-10.sslip.io/m/gh
+# Raw market data: hundreds of MB, reproducible via scripts/00_download.sh
+trades/
+bookTicker/
+aggTrades/
+
+# Derived outputs; figures are committed, intermediate CSVs are not
+out/*.csv
+!out/figures/
+
+__pycache__/
+*.pyc
+.DS_Store
+.ipynb_checkpoints/
+venv/
+.venv/
+
+# LaTeX build artifacts (main.pdf is tracked deliberately, so the report can be
+# read without a TeX install)
+report/*.aux
+report/*.log
+report/*.out
+report/*.fls
+report/*.fdb_latexmk
+report/*.synctex.gz
+report/*.bbl
+report/*.blg
+report/*.toc
+report/*.tmp

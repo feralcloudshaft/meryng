@@ -1,0 +1,375 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{caption}
+\usepackage[hidelinks]{hyperref}
+\usepackage{natbib}
+\newcommand{\doi}[1]{\href{https://doi.org/#1}{\texttt{\footnotesize doi:#1}}}
+\graphicspath{{../out/figures/}}
+\input{macros}
+
+\title{\bfseries Trade Classification Error and the Reliability of\\Flow Toxicity Metrics}
+\author{Aryan Khan\\\small Drexel University \quad \texttt{ak4586@drexel.edu}}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent Nearly every empirical result in market microstructure rests on knowing
+which side of a trade crossed the spread, and almost none of them do: the aggressor
+is inferred. The inference itself has been evaluated and found wanting
+\citep{cps2015}. Its consequences for the metrics built on top of it have not been,
+because the ground truth those metrics would need is absent from equity and futures
+tapes. Cryptocurrency venues publish it. Using the exchange-reported aggressor flag
+on Binance USD--M \texttt{BTCUSDT} perpetual futures---\Ndays{} days, \Nbuckets{}
+equal-volume buckets---we trace classification error through to VPIN, the
+volume-synchronised probability of informed trading. Bulk Volume Classification
+(BVC) removes only \BvcRed\% of the error made by assuming every bucket is evenly
+split, against \TickRed\% for the elementary tick rule. The consequence for VPIN is
+not attenuation but inversion: VPIN computed from BVC is \emph{negatively}
+correlated with VPIN computed from true signs ($\rho=\CorrBvcTrue$) and their
+upper-tail alarms essentially never coincide (recall $\RecallBvc$), while VPIN from
+tick-rule signs reproduces the truth at $\CorrTickTrue$ through an identical
+pipeline. VPIN(BVC) is instead tightly coupled to realised volatility (Spearman
+$\SpearBvcVol$), and its apparent ability to anticipate turbulence (AUC
+$\AucBvcRaw$) is indistinguishable from chance ($\AucBvcCond$) once volatility is
+controlled for. The standing criticism that VPIN restates volatility is therefore
+well founded, but it locates the fault in the wrong place. The metric's
+construction is sound and recoverable with a competent classifier; its input is not.
+\end{abstract}
+
+\section{Introduction}
+
+A market maker's central hazard is adverse selection: the counterparties who
+consume her quotes are disproportionately better informed, and the price tends to
+move against her immediately after she trades. Order flow with this property is
+called toxic, and measuring it in real time has obvious value.
+
+\citet{eloh2012} proposed VPIN as a high-frequency, volume-clocked substitute for
+the structural PIN model of \citet{ekop1996}. VPIN acquired prominence through the
+claim that it rose sharply in advance of the 6 May 2010 Flash Crash
+\citep{eloh2011}. \citet{ab2014} disputed this, arguing that the result is largely
+an artefact of calibration choices and that VPIN conveys little beyond what
+realised volatility already conveys; \citet{eloh2014} replied, and the exchange
+remains unresolved.
+
+Both sides of that dispute inherit a limitation they could not escape. VPIN's
+input is the buy--sell volume imbalance within each bucket, which requires knowing
+the aggressor of every trade. On the E-mini tape this is not observable, so it is
+estimated by BVC, which apportions a bucket's volume using the standardised price
+change across it. The accuracy of that apportionment has been questioned
+\citep{cps2015}, but what it does to VPIN has never been traced, because tracing
+it requires a ground truth the tape does not carry.
+
+Cryptocurrency derivatives venues remove the obstacle. Binance's public trade
+records carry a flag indicating whether the buyer was the maker, which identifies
+the aggressor exactly. This paper uses that flag as ground truth to ask three
+questions: how wrong is trade classification, is the error state dependent, and
+what does it do to VPIN?
+
+\paragraph{Related work and contribution.} That BVC classifies poorly is not new.
+\citet{cps2015} evaluate it against the tick rule and the Lee--Ready algorithm
+\citep{lr1991} and find it inferior to both. What has not been established is what
+that error does to the metric BVC was introduced to serve.
+
+We show the consequence is not attenuation but inversion. VPIN computed from BVC is
+negatively correlated with VPIN computed from true signs, so BVC does not deliver a
+noisy estimate of the quantity VPIN is defined on: it delivers a different quantity,
+and that quantity is realised volatility. This supplies a mechanism for the
+\citet{ab2014} critique that neither side of that exchange was positioned to
+identify, since both worked with tapes on which the aggressor is unobservable. The
+result is also constructive. Because the tick rule---a parameter-free rule from
+1991---recovers VPIN on true signs almost exactly through the same pipeline, the
+defect is localised to the classification step rather than to VPIN itself.
+
+\section{Data}
+
+We use Binance USD--M perpetual futures daily trade archives for \texttt{BTCUSDT}
+covering \FirstDay{} to \LastDay{}, \Ndays{} days. Each record carries a trade id,
+price, quantity, timestamp in milliseconds, and the flag
+\texttt{is\_buyer\_maker}. The sign convention, which every result below depends
+on and which is asserted in code and unit-tested, is that
+\texttt{is\_buyer\_maker} true means the buyer rested and the seller crossed the
+spread, hence a sell-initiated trade.
+
+Spot archives were rejected in favour of futures: Binance publishes no quote data
+for spot, and substituting a subsequent trade price for the mid introduces a
+bid--ask bounce whose sign is correlated with the direction of the trade being
+measured---precisely the quantity under study.
+
+\section{Methodology}
+
+\subsection{Volume buckets}
+Trades are accumulated into buckets of equal volume, $V$ set to $1/1000$ of the
+previous day's total volume. Each trade is assigned whole to the bucket containing
+its cumulative-volume endpoint; measured bucket-volume dispersion is approximately
+5.6\%, arising where a bucket is filled by few large trades rather than many small
+ones.
+
+\subsection{Sign estimators}
+The \emph{tick rule} classifies each trade by the sign of its price change,
+carrying the previous sign through zero ticks. \emph{BVC} does not classify
+individual trades; it splits a bucket's volume, assigning a buy fraction
+\begin{equation}
+f^{\text{BVC}}_\tau \;=\; F_{\nu}\!\left(\frac{\Delta P_\tau}{\sigma_{\Delta P}}\right),
+\end{equation}
+where $F_\nu$ is a Student-$t$ distribution function. Because the two operate at
+different granularities, comparison is made at bucket level throughout: the tick
+rule's per-trade signs are aggregated into a bucket buy-volume fraction and
+compared against BVC's fraction and against the truth.
+
+\subsection{VPIN}
+With buy and sell volume exhausting the bucket, VPIN reduces exactly to a rolling
+mean of the absolute normalised imbalance,
+\begin{equation}
+\text{VPIN}_t \;=\; \frac{1}{n}\sum_{\tau=t-n+1}^{t}
+\frac{\left|V^{B}_\tau - V^{S}_\tau\right|}{V}
+\;=\; \frac{1}{n}\sum_{\tau=t-n+1}^{t} \left|2 f_\tau - 1\right|,
+\end{equation}
+with $n=50$ buckets. The absolute value is a nonlinear transform, so
+classification noise does not average away: an estimator that compresses $f$
+toward $1/2$ yields a systematically low VPIN irrespective of whether it is
+unbiased in $f$.
+
+\subsection{Controls against look-ahead}
+Two parameters could silently use future information, and both are handled in a
+single module so that no analysis script can diverge. Bucket volume for day $d$ is
+calibrated from day $d-1$; the first day is therefore excluded from all results.
+The BVC scale $\sigma_{\Delta P}$ is an expanding estimate lagged one bucket, so a
+bucket never informs its own classification.
+
+\subsection{Pre-registration}
+The event definition and the headline statistic were fixed before results were
+inspected. A turbulence event is a bucket whose forward absolute price move over
+the next $10$ buckets falls in the top 1\% of that statistic; predictors are read
+at $t-1$, strictly before the forward window opens; and the headline is AUC
+\emph{conditional} on realised-volatility quintile, not raw AUC. The conditional
+form is essential: volatility is autocorrelated, so any volatility proxy will
+appear to forecast turbulence, and only a predictor that separates events
+\emph{within} volatility strata carries information of its own.
+
+\section{Results}
+
+\subsection{Classification error}
+
+Table~\ref{tab:err} compares each estimator's bucket buy-volume fraction against
+the truth. The tick rule attains a mean absolute error of \TickMAE{} and a
+correlation of \TickCorr{} with the true fraction. BVC attains \BvcMAE{} and
+\BvcCorr{}. The relevant benchmark is the naive assumption that every bucket is
+evenly split, which attains \NaiveMAE{}: against it, BVC removes \BvcRed\% of the
+error and the tick rule \TickRed\%.
+
+\begin{table}[ht]\centering
+\caption{Bucket buy-volume-fraction error against exchange-reported aggressor sides.}
+\label{tab:err}
+\input{tab1}
+\end{table}
+
+Table~\ref{tab:quint} and Figure~\ref{fig:err} condition on trailing volatility.
+BVC's error declines monotonically across quintiles, from $0.174$ in the calmest
+to $0.133$ in the most turbulent, while the tick rule's is flat near $0.021$
+throughout. We had pre-registered the opposite expectation for BVC, and record
+that it was wrong.
+
+The mechanism is transparent. BVC's sole input is $\Delta P_\tau/\sigma$. In quiet
+buckets the price barely moves, BVC returns approximately $1/2$, and it conveys
+nothing---yet true buy fractions continue to vary widely. BVC is least informative
+when least is happening, which is the reverse of the failure mode we anticipated
+and a more specific claim than the literature has made.
+
+\begin{table}[ht]\centering
+\caption{Classification error by trailing-volatility quintile.}
+\label{tab:quint}
+\input{tab2}
+\end{table}
+
+\begin{figure}[ht]\centering
+\includegraphics[width=\textwidth]{fig1_classification_error.png}
+\caption{Mean absolute classification error by trailing-volatility quintile. Note
+the differing vertical scales: BVC's error is roughly seven times the tick rule's.}
+\label{fig:err}
+\end{figure}
+
+\subsection{Propagation into VPIN}
+
+Table~\ref{tab:vpin} is the paper's central result. VPIN computed from tick-rule
+signs tracks VPIN computed from true signs closely ($\rho=\CorrTickTrue$, tail
+recall $\RecallTick$). VPIN computed from BVC does not: the correlation is
+$\CorrBvcTrue$, and at the 95th percentile the two series' alarms coincide with
+recall $\RecallBvc$---for practical purposes, never.
+
+Simultaneously, VPIN(BVC) is tightly coupled to realised volatility
+(Spearman $\SpearBvcVol$, $R^2=\RtwoBvcVol$) whereas VPIN on true signs is not
+($\SpearTrueVol$, $R^2=\RtwoTrueVol$). Figures~\ref{fig:sep} and \ref{fig:series}
+show the separation directly: the two VPIN series occupy distinct regions of the
+plane, stratified by volatility, and the BVC series visibly tracks the volatility
+panel while the true-sign series does not.
+
+\begin{table}[ht]\centering
+\caption{VPIN by source of trade signs. Tail recall is the fraction of
+95th-percentile VPIN(true) alarms also flagged by the candidate series.}
+\label{tab:vpin}
+\input{tab3}
+\end{table}
+
+\begin{figure}[ht]\centering
+\includegraphics[width=0.62\textwidth]{fig2_vpin_separation.png}
+\caption{VPIN from BVC against VPIN from true signs, coloured by realised
+volatility. The vertical stratification by colour shows BVC's version responding
+to volatility rather than to order flow.}
+\label{fig:sep}
+\end{figure}
+
+\begin{figure}[ht]\centering
+\includegraphics[width=\textwidth]{fig3_vpin_series.png}
+\caption{VPIN by sign source (upper panel) against realised volatility (lower
+panel), first trading day of the sample. Separate panels are used deliberately in
+preference to a second vertical axis.}
+\label{fig:series}
+\end{figure}
+
+Part of this coupling is structural and we say so rather than dress it as a
+discovery. VPIN(BVC) is a rolling mean of a monotone function of
+$|\Delta P|/\sigma$, and realised volatility is the rolling dispersion of the same
+$\Delta P$; they are bound to move together. The measured value says how nearly
+complete that identification is. What is \emph{not} structural---and is the
+empirical claim---is that VPIN on true signs behaves differently and opposes the
+BVC version. The two are not noisy measurements of one quantity.
+
+Figure~\ref{fig:dof} addresses the obvious objection. BVC's degrees-of-freedom
+parameter is unconstrained and invites tuning, so it was swept from the normal
+distribution through $t(0.25)$. Across every setting the correlation with truth
+remains negative and the Spearman correlation with volatility remains near $0.9$;
+only the mean level moves.
+
+\begin{figure}[ht]\centering
+\includegraphics[width=0.72\textwidth]{fig4_dof_robustness.png}
+\caption{VPIN(BVC) against the truth and against realised volatility, as the
+Student-$t$ degrees of freedom vary. The result is invariant to the choice.}
+\label{fig:dof}
+\end{figure}
+
+\subsection{Turbulence events}
+
+We identify \Nevents{} turbulence events. Table~\ref{tab:auc} reports predictive
+performance. Read naively, VPIN(BVC) looks like a strong early-warning signal, at
+AUC $\AucBvcRaw$---close to the realised-volatility baseline's $\AucRvRaw$, and far
+above VPIN on true signs at $\AucTrueRaw$. Conditioning on volatility quintile
+dissolves it: VPIN(BVC) falls to $\AucBvcCond$, indistinguishable from chance.
+
+VPIN on true signs does not forecast turbulence either ($\AucTrueCond$). The
+honest conclusion is therefore double-edged. Neither construction anticipates
+turbulence beyond what volatility already supplies; the BVC version merely appears
+to, because it is a restatement of volatility.
+
+\begin{table}[ht]\centering
+\caption{Turbulence-event prediction. The conditional column is the headline.}
+\label{tab:auc}
+\input{tab4}
+\end{table}
+
+\subsection{Parameter robustness}
+
+Two parameters were set by us rather than by the literature: 1000 buckets per day
+and a 50-bucket VPIN window. Table~\ref{tab:rob} varies both, and includes the
+conventional parameterisation of 50 buckets per day with a 50-bucket window, so
+that a result holding only at our choice would be visible as such.
+
+It is not. At every combination the correlation between VPIN(BVC) and VPIN on
+true signs is negative, the Spearman correlation between VPIN(BVC) and realised
+volatility sits near $0.8$--$0.87$, and the tick rule recovers the truth at
+$0.978$ or better. The divergence in fact widens as the window lengthens, reaching
+$-0.873$ at the conventional bucket size with a 200-bucket window, which is
+consistent with the mechanism: averaging over more buckets sharpens both series
+toward what each is actually measuring, and those are different things.
+
+\begin{table}[ht]\centering
+\caption{Sensitivity to bucket count and VPIN window. The upper block, 50 buckets
+per day, is the conventional parameterisation.}
+\label{tab:rob}
+\input{tab5}
+\end{table}
+
+\section{Discussion and critique}
+
+\paragraph{What this does and does not show.} It does not show that VPIN's
+construction is unsound. The tick rule---an estimator from 1991 requiring no
+parameters---recovers VPIN on true signs at $\rho=\CorrTickTrue$ through an
+identical pipeline. The metric is recoverable given a competent classifier. The
+failure lies in the classification step, and it is a failure of kind rather than
+of degree: BVC substitutes price-change information for order-flow information.
+
+\paragraph{An unexplained regularity.} VPIN on true signs is \emph{negatively}
+associated with realised volatility (Spearman $\SpearTrueVol$). Volume-normalised
+order flow is more balanced when the market is more volatile. A plausible
+explanation is that turbulent periods in perpetual futures are characterised by
+two-sided liquidation and inventory-recycling flow rather than one-directional
+informed pressure, but we have not tested this and offer it only as a conjecture.
+
+\paragraph{Limitations.} The sample is one instrument over \Ndays{} days, and
+\texttt{BTCUSDT} perpetual futures are unusually liquid and finely priced, which
+flatters the tick rule; the ranking of estimators may compress on coarser tapes.
+Bucket boundaries assign trades whole rather than splitting them, leaving
+approximately 5.6\% dispersion in bucket volume. Event thresholds use a
+full-sample quantile, which is look-ahead in absolute terms though applied
+identically to every predictor, so comparisons between them remain valid while the
+absolute AUC levels are not a trading claim. Finally, the intended
+adverse-selection analysis---marking fills forward to the quoted mid at fixed
+horizons---was not carried out, because Binance publishes no historical quote data
+for the spot venue and the futures quote archives were not incorporated in this
+revision. That measurement would tie toxicity to realised cost rather than to
+subsequent price movement, and is the natural next step.
+
+\section{Conclusion}
+
+Measured against exchange-reported aggressor sides, BVC recovers under a fifth of
+the classification error a naive even split makes, and is least informative
+precisely when markets are calm. Carried into VPIN, that error does not blur the
+signal; it replaces it. VPIN(BVC) opposes VPIN on true signs, their alarms do not
+coincide, and its apparent power to anticipate turbulence is wholly accounted for
+by realised volatility.
+
+The criticism that VPIN restates volatility is therefore correct, and we can now
+say why. The fault is not calibration and cannot be repaired by re-tuning a
+parameter, because the price change is the only input BVC has. Substituting any
+competent classifier---the tick rule suffices---restores the metric. The
+construction was never the problem.
+
+\paragraph{Reproducibility.} All results derive from a single analysis pass
+writing \texttt{out/results.json}; the tables in this document are generated from
+that file rather than transcribed. Code, tests and download scripts accompany the
+paper.
+
+\begin{thebibliography}{9}
+\bibitem[Andersen and Bondarenko(2014)]{ab2014} Andersen, T.~G. and O.~Bondarenko (2014).
+  VPIN and the flash crash. \textit{Journal of Financial Markets} 17, 1--46.
+  \doi{10.1016/j.finmar.2013.05.005}
+\bibitem[Andersen and Bondarenko(2015)]{ab2015} Andersen, T.~G. and O.~Bondarenko (2015).
+  Assessing measures of order flow toxicity and early warning signals for market
+  turbulence. \textit{Review of Finance} 19(1), 1--54. \doi{10.1093/rof/rfu041}
+\bibitem[Chakrabarty et al.(2015)]{cps2015} Chakrabarty, B., R.~Pascual and A.~Shkilko (2015).
+  Evaluating trade classification algorithms: bulk volume classification versus the
+  tick rule and the Lee--Ready algorithm. \textit{Journal of Financial Markets} 25,
+  52--79. \doi{10.1016/j.finmar.2015.06.001}
+\bibitem[Easley et al.(1996)]{ekop1996} Easley, D., N.~M.~Kiefer, M.~O'Hara and J.~B.~Paperman (1996).
+  Liquidity, information, and infrequently traded stocks. \textit{The Journal of
+  Finance} 51(4), 1405--1436. \doi{10.1111/j.1540-6261.1996.tb04074.x}
+\bibitem[Easley et al.(2011)]{eloh2011} Easley, D., M.~M.~L\'opez de Prado and M.~O'Hara (2011).
+  The microstructure of the `flash crash': flow toxicity, liquidity crashes, and the
+  probability of informed trading. \textit{The Journal of Portfolio Management} 37(2),
+  118--128. \doi{10.3905/jpm.2011.37.2.118}
+\bibitem[Easley et al.(2012)]{eloh2012} Easley, D., M.~M.~L\'opez de Prado and M.~O'Hara (2012).
+  Flow toxicity and liquidity in a high-frequency world. \textit{The Review of
+  Financial Studies} 25(5), 1457--1493. \doi{10.1093/rfs/hhs053}
+\bibitem[Easley et al.(2014)]{eloh2014} Easley, D., M.~M.~L\'opez de Prado and M.~O'Hara (2014).
+  VPIN and the flash crash: a rejoinder. \textit{Journal of Financial Markets} 17,
+  47--52. \doi{10.1016/j.finmar.2013.06.007}
+\bibitem[Lee and Ready(1991)]{lr1991} Lee, C.~M.~C. and M.~J.~Ready (1991).
+  Inferring trade direction from intraday data. \textit{The Journal of Finance} 46(2),
+  733--746. \doi{10.1111/j.1540-6261.1991.tb02683.x}
+\end{thebibliography}
+
+\end{document}
